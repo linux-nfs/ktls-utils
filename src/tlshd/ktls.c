@@ -657,6 +657,7 @@ static int tlshd_gnutls_priority_init_list(const unsigned int *ciphers,
 		free(pstring);
 	} else {
 		tlshd_log_debug("PSK SHA256 priority string not configured, no such ciphers specified\n");
+		free(pstring_sha256);
 		tlshd_gnutls_priority_psk_sha256 = NULL;
 	}
 
@@ -687,6 +688,7 @@ static int tlshd_gnutls_priority_init_list(const unsigned int *ciphers,
 		free(pstring);
 	} else {
 		tlshd_log_debug("PSK SHA384 priority string not configured, no such ciphers specified\n");
+		free(pstring_sha384);
 		tlshd_gnutls_priority_psk_sha384 = NULL;
 	}
 
