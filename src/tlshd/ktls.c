@@ -706,24 +706,27 @@ out:
  * @brief Select GnuTLS priority cache to use for "session"
  * @param[in]     session  Session to initialize
  * @param[in]     parms    Handshake parameters
- * @param[in]     psk_len  Size of pre-shared key in bytes, or zero
+ * @param[in]     psk_mac  Hash associated with the pre-shared key, or
+ *                         GNUTLS_MAC_UNKNOWN if not yet known
  *
  * @returns GNUTLS_E_SUCCESS on success, otherwise an error code.
  */
 int tlshd_gnutls_priority_set(gnutls_session_t session,
 			      const struct tlshd_handshake_parms *parms,
-			      unsigned int psk_len)
+			      gnutls_mac_algorithm_t psk_mac)
 {
 	gnutls_priority_t priority = tlshd_gnutls_priority_x509;
 
 	if (parms->auth_mode == HANDSHAKE_AUTH_PSK) {
-		if (psk_len == 32)
+		if (psk_mac == GNUTLS_MAC_SHA256)
 			priority = tlshd_gnutls_priority_psk_sha256;
-		else if (psk_len == 48)
+		else if (psk_mac == GNUTLS_MAC_SHA384)
 			priority = tlshd_gnutls_priority_psk_sha384;
 		else
 			priority = tlshd_gnutls_priority_psk;
 	}
+	if (!priority)
+		return GNUTLS_E_NO_PRIORITIES_WERE_SET;
 
 	return gnutls_priority_set(session, priority);
 }
