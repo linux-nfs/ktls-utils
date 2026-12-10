@@ -142,7 +142,7 @@ static void tlshd_tls13_client_anon_handshake(struct tlshd_handshake_parms *parm
 		goto out_free_creds;
 	}
 
-	ret = tlshd_gnutls_priority_set(session, parms, 0);
+	ret = tlshd_gnutls_priority_set(session, parms, GNUTLS_MAC_UNKNOWN);
 	if (ret != GNUTLS_E_SUCCESS) {
 		tlshd_log_gnutls_error(ret);
 		goto out_free_creds;
@@ -540,7 +540,7 @@ static void tlshd_tls13_client_x509_handshake(struct tlshd_handshake_parms *parm
 		tlshd_log_gnutls_error(ret);
 		goto out_free_certs;
 	}
-	ret = tlshd_gnutls_priority_set(session, parms, 0);
+	ret = tlshd_gnutls_priority_set(session, parms, GNUTLS_MAC_UNKNOWN);
 	if (ret != GNUTLS_E_SUCCESS) {
 		tlshd_log_gnutls_error(ret);
 		goto out_free_certs;
@@ -568,9 +568,7 @@ out_free_creds:
 static void tlshd_tls13_client_psk_handshake_one(struct tlshd_handshake_parms *parms,
 						 key_serial_t peerid)
 {
-#ifdef HAVE_GNUTLS_PSK_ALLOCATE_CREDENTIALS2
 	gnutls_mac_algorithm_t mac = GNUTLS_MAC_SHA256;
-#endif
 	gnutls_psk_client_credentials_t psk_cred;
 	gnutls_session_t session;
 #ifdef HAVE_GNUTLS_PSK_ALLOCATE_CREDENTIALS2
@@ -637,7 +635,7 @@ static void tlshd_tls13_client_psk_handshake_one(struct tlshd_handshake_parms *p
 	gnutls_session_set_ptr(session, parms);
 	gnutls_credentials_set(session, GNUTLS_CRD_PSK, psk_cred);
 
-	ret = tlshd_gnutls_priority_set(session, parms, key.size);
+	ret = tlshd_gnutls_priority_set(session, parms, mac);
 	if (ret != GNUTLS_E_SUCCESS) {
 		tlshd_log_gnutls_error(ret);
 		goto out_free_creds;
