@@ -421,7 +421,7 @@ static void tlshd_tls13_server_x509_handshake(struct tlshd_handshake_parms *parm
 	gnutls_transport_set_int(session, parms->sockfd);
 	gnutls_session_set_ptr(session, parms);
 
-	ret = tlshd_gnutls_priority_set(session, parms, 0);
+	ret = tlshd_gnutls_priority_set(session, parms, GNUTLS_MAC_UNKNOWN);
 	if (ret) {
 		tlshd_log_gnutls_error(ret);
 		gnutls_deinit(session);
@@ -601,7 +601,7 @@ static void tlshd_tls13_server_psk_handshake(struct tlshd_handshake_parms *parms
 
 	gnutls_credentials_set(session, GNUTLS_CRD_PSK, psk_cred);
 
-	ret = tlshd_gnutls_priority_set(session, parms, 0);
+	ret = tlshd_gnutls_priority_set(session, parms, GNUTLS_MAC_UNKNOWN);
 	if (ret) {
 		tlshd_log_gnutls_error(ret);
 		goto out_free_creds;
