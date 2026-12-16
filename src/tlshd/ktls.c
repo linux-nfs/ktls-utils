@@ -499,38 +499,44 @@ static int tlshd_gnutls_priority_init_list(const unsigned int *ciphers,
 					   int cipher_count)
 {
 	char *pstring, *pstring_sha256, *pstring_sha384;
+	bool has_sha256, has_sha384;
 	const char *errpos;
-	int ret, i;
+	int err, ret, i;
 
+	ret = -ENOMEM;
+	has_sha256 = false;
+	has_sha384 = false;
+	pstring_sha256 = NULL;
+	pstring_sha384 = NULL;
 	pstring = strdup("-COMP-ALL");
 	if (!pstring)
-		return -ENOMEM;
+		goto out;
 
 	/* All kernel TLS consumers require TLS v1.3 or newer. */
 	pstring = tlshd_string_concat(pstring, ":-VERS-ALL:+VERS-TLS1.3:%NO_TICKETS");
 	if (!pstring)
-		return -ENOMEM;
+		goto out;
 
 	/* Enable post-quantum ECDHE + ML-KEM hybrid groups. */
 	if (gnutls_group_get_id("X25519-MLKEM768")) {
 		pstring = tlshd_string_concat(pstring,
 			":+GROUP-X25519-MLKEM768");
 		if (!pstring)
-			return -ENOMEM;
+			goto out;
 	}
 
 	if (gnutls_group_get_id("SECP256R1-MLKEM768")) {
 		pstring = tlshd_string_concat(pstring,
 			":+GROUP-SECP256R1-MLKEM768");
 		if (!pstring)
-			return -ENOMEM;
+			goto out;
 	}
 
 	if (gnutls_group_get_id("SECP384R1-MLKEM1024")) {
 		pstring = tlshd_string_concat(pstring,
 			":+GROUP-SECP384R1-MLKEM1024");
 		if (!pstring)
-			return -ENOMEM;
+			goto out;
 	}
 
 	/*
@@ -542,130 +548,109 @@ static int tlshd_gnutls_priority_init_list(const unsigned int *ciphers,
 	 */
 	pstring = tlshd_string_concat(pstring, ":-CIPHER-ALL");
 	if (!pstring)
-		return -ENOMEM;
+		goto out;
 	pstring_sha256 = strdup(pstring);
-	if (!pstring_sha256) {
-		free(pstring);
-		return -ENOMEM;
-	}
+	if (!pstring_sha256)
+		goto out;
 	pstring_sha384 = strdup(pstring);
-	if (!pstring_sha384) {
-		free(pstring_sha256);
-		free(pstring);
-		return -ENOMEM;
-	}
+	if (!pstring_sha384)
+		goto out;
 
 	for (i = 0; i < cipher_count; ++i) {
 		bool skip_sha256 = false;
 		bool skip_sha384 = false;
 
 		pstring = tlshd_cipher_string_emit(pstring, ciphers[i]);
-		if (!pstring) {
-			free(pstring_sha256);
-			free(pstring_sha384);
-			return -ENOMEM;
+		if (!pstring)
+			goto out;
+		if (ciphers[i] == GNUTLS_CIPHER_AES_256_GCM) {
+			skip_sha256 = true;
+			has_sha384 = true;
 		}
-		if (ciphers[i] == GNUTLS_CIPHER_AES_256_GCM)
-			skip_sha256 = true;
-		if (ciphers[i] == GNUTLS_CIPHER_AES_128_GCM)
+		if (ciphers[i] == GNUTLS_CIPHER_AES_128_GCM) {
 			skip_sha384 = true;
-		if (ciphers[i] == GNUTLS_CIPHER_AES_128_CCM)
+			has_sha256 = true;
+		}
+		if (ciphers[i] == GNUTLS_CIPHER_AES_128_CCM) {
 			skip_sha384 = true;
-		if (ciphers[i] == GNUTLS_CIPHER_CHACHA20_POLY1305)
-			skip_sha256 = true;
+			has_sha256 = true;
+		}
+		if (ciphers[i] == GNUTLS_CIPHER_CHACHA20_POLY1305) {
+			skip_sha384 = true;
+			has_sha256 = true;
+		}
 		if (!skip_sha256) {
 			pstring_sha256 = tlshd_cipher_string_emit(pstring_sha256, ciphers[i]);
-			if (!pstring_sha256) {
-				free(pstring_sha384);
-				free(pstring);
-				return -ENOMEM;
-			}
+			if (!pstring_sha256)
+				goto out;
 		}
 		if (!skip_sha384) {
 			pstring_sha384 = tlshd_cipher_string_emit(pstring_sha384, ciphers[i]);
-			if (!pstring_sha384) {
-				free(pstring_sha256);
-				free(pstring);
-				return -ENOMEM;
-			}
+			if (!pstring_sha384)
+				goto out;
 		}
 	}
 
 	tlshd_log_debug("x.509 priority string: %s\n", pstring);
-	ret = gnutls_priority_init2(&tlshd_gnutls_priority_x509, pstring, &errpos,
+	err = gnutls_priority_init2(&tlshd_gnutls_priority_x509, pstring, &errpos,
 				    GNUTLS_PRIORITY_INIT_DEF_APPEND);
-	if (ret != GNUTLS_E_SUCCESS) {
-		free(pstring_sha256);
-		free(pstring_sha384);
-		free(pstring);
-		tlshd_log_gnutls_error(ret);
-		return -EIO;
-	}
+	if (err != GNUTLS_E_SUCCESS)
+		goto out_gnutls;
 	pstring = tlshd_string_concat(pstring, ":+PSK:+DHE-PSK:+ECDHE-PSK");
-	if (!pstring) {
-		free(pstring_sha256);
-		free(pstring_sha384);
-		gnutls_priority_deinit(tlshd_gnutls_priority_x509);
-		return -ENOMEM;
-	}
+	if (!pstring)
+		goto out;
 
 	tlshd_log_debug("PSK priority string: %s\n", pstring);
-	ret = gnutls_priority_init2(&tlshd_gnutls_priority_psk, pstring, &errpos,
+	err = gnutls_priority_init2(&tlshd_gnutls_priority_psk, pstring, &errpos,
 				    GNUTLS_PRIORITY_INIT_DEF_APPEND);
-	if (ret != GNUTLS_E_SUCCESS) {
-		free(pstring_sha256);
-		free(pstring_sha384);
-		free(pstring);
-		gnutls_priority_deinit(tlshd_gnutls_priority_x509);
-		tlshd_log_gnutls_error(ret);
-		return -EIO;
-	}
-	free(pstring);
-	pstring = tlshd_string_concat(pstring_sha256, ":+DHE-PSK:+ECDHE-PSK");
-	if (!pstring) {
-		free(pstring_sha384);
-		gnutls_priority_deinit(tlshd_gnutls_priority_psk);
-		gnutls_priority_deinit(tlshd_gnutls_priority_x509);
-		return -ENOMEM;
+	if (err != GNUTLS_E_SUCCESS)
+		goto out_gnutls;
+
+	if (has_sha256) {
+		pstring_sha256 = tlshd_string_concat(pstring_sha256,
+						     ":+DHE-PSK:+ECDHE-PSK");
+		if (!pstring_sha256)
+			goto out;
+
+		tlshd_log_debug("PSK SHA256 priority string: %s\n", pstring_sha256);
+		err = gnutls_priority_init2(&tlshd_gnutls_priority_psk_sha256,
+					   pstring_sha256, &errpos,
+					   GNUTLS_PRIORITY_INIT_DEF_APPEND);
+		if (err != GNUTLS_E_SUCCESS)
+			goto out_gnutls;
+	} else {
+		tlshd_log_debug("PSK SHA256 priority string not configured, no such ciphers specified\n");
 	}
 
-	tlshd_log_debug("PSK SHA256 priority string: %s\n", pstring);
-	ret = gnutls_priority_init2(&tlshd_gnutls_priority_psk_sha256,
-				   pstring, &errpos,
-				   GNUTLS_PRIORITY_INIT_DEF_APPEND);
-	if (ret != GNUTLS_E_SUCCESS) {
-		free(pstring);
-		free(pstring_sha384);
-		gnutls_priority_deinit(tlshd_gnutls_priority_psk);
-		gnutls_priority_deinit(tlshd_gnutls_priority_x509);
-		tlshd_log_gnutls_error(ret);
-		return -EIO;
-	}
-	free(pstring);
-	pstring = tlshd_string_concat(pstring_sha384, ":+DHE-PSK:+ECDHE-PSK");
-	if (!pstring) {
-		gnutls_priority_deinit(tlshd_gnutls_priority_psk_sha256);
-		gnutls_priority_deinit(tlshd_gnutls_priority_psk);
-		gnutls_priority_deinit(tlshd_gnutls_priority_x509);
-		tlshd_log_gnutls_error(ret);
-		return -EIO;
+	if (has_sha384) {
+		pstring_sha384 = tlshd_string_concat(pstring_sha384,
+						     ":+DHE-PSK:+ECDHE-PSK");
+		if (!pstring_sha384)
+			goto out;
+
+		tlshd_log_debug("PSK SHA384 priority string: %s\n", pstring_sha384);
+		err = gnutls_priority_init2(&tlshd_gnutls_priority_psk_sha384,
+					   pstring_sha384, &errpos,
+					   GNUTLS_PRIORITY_INIT_DEF_APPEND);
+		if (err != GNUTLS_E_SUCCESS)
+			goto out_gnutls;
+	} else {
+		tlshd_log_debug("PSK SHA384 priority string not configured, no such ciphers specified\n");
 	}
 
-	tlshd_log_debug("PSK SHA384 priority string: %s\n", pstring);
-	ret = gnutls_priority_init2(&tlshd_gnutls_priority_psk_sha384,
-				   pstring, &errpos,
-				   GNUTLS_PRIORITY_INIT_DEF_APPEND);
-	if (ret != GNUTLS_E_SUCCESS) {
-		free(pstring);
-		gnutls_priority_deinit(tlshd_gnutls_priority_psk_sha256);
-		gnutls_priority_deinit(tlshd_gnutls_priority_psk);
-		gnutls_priority_deinit(tlshd_gnutls_priority_x509);
-		tlshd_log_gnutls_error(ret);
-		return -EIO;
-	}
-	free(pstring);
+	ret = 0;
+	goto out;
 
-	return 0;
+out_gnutls:
+	tlshd_log_gnutls_error(err);
+	ret = -EIO;
+out:
+	if (ret)
+		tlshd_gnutls_priority_deinit();
+	free(pstring_sha384);
+	free(pstring_sha256);
+	free(pstring);
+	return ret;
 }
 
 /**
@@ -706,24 +691,27 @@ out:
  * @brief Select GnuTLS priority cache to use for "session"
  * @param[in]     session  Session to initialize
  * @param[in]     parms    Handshake parameters
- * @param[in]     psk_len  Size of pre-shared key in bytes, or zero
+ * @param[in]     psk_mac  Hash associated with the pre-shared key, or
+ *                         GNUTLS_MAC_UNKNOWN if not yet known
  *
  * @returns GNUTLS_E_SUCCESS on success, otherwise an error code.
  */
 int tlshd_gnutls_priority_set(gnutls_session_t session,
 			      const struct tlshd_handshake_parms *parms,
-			      unsigned int psk_len)
+			      gnutls_mac_algorithm_t psk_mac)
 {
 	gnutls_priority_t priority = tlshd_gnutls_priority_x509;
 
 	if (parms->auth_mode == HANDSHAKE_AUTH_PSK) {
-		if (psk_len == 32)
+		if (psk_mac == GNUTLS_MAC_SHA256)
 			priority = tlshd_gnutls_priority_psk_sha256;
-		else if (psk_len == 48)
+		else if (psk_mac == GNUTLS_MAC_SHA384)
 			priority = tlshd_gnutls_priority_psk_sha384;
 		else
 			priority = tlshd_gnutls_priority_psk;
 	}
+	if (!priority)
+		return GNUTLS_E_NO_PRIORITIES_WERE_SET;
 
 	return gnutls_priority_set(session, priority);
 }
@@ -753,6 +741,8 @@ void tlshd_gnutls_priority_deinit(void)
 {
 	gnutls_priority_deinit(tlshd_gnutls_priority_x509);
 	gnutls_priority_deinit(tlshd_gnutls_priority_psk);
-	gnutls_priority_deinit(tlshd_gnutls_priority_psk_sha256);
-	gnutls_priority_deinit(tlshd_gnutls_priority_psk_sha384);
+	if (tlshd_gnutls_priority_psk_sha256)
+		gnutls_priority_deinit(tlshd_gnutls_priority_psk_sha256);
+	if (tlshd_gnutls_priority_psk_sha384)
+		gnutls_priority_deinit(tlshd_gnutls_priority_psk_sha384);
 }
